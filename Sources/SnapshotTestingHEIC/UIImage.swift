@@ -1,6 +1,5 @@
 #if os(iOS) || os(tvOS)
     import UIKit
-    import XCTest
     import SnapshotTesting
 
     public extension Diffing where Value == UIImage {
@@ -36,12 +35,13 @@
             } else {
                 emptyHeicData = Data()
             }
-            return Diffing(
-                toData: {
-                    $0.heicData(compressionQuality: compressionQuality, opaqueMode: opaqueMode) ?? emptyHeicData
-                },
+            let toData: (UIImage) -> Data = {
+                $0.heicData(compressionQuality: compressionQuality, opaqueMode: opaqueMode) ?? emptyHeicData
+            }
+            return .diff(
+                toData: toData,
                 fromData: { UIImage(data: $0, scale: imageScale) ?? emptyImage() },
-                diff: { old, new in
+                diffV2: { old, new in
                     guard
                         let message = compare(
                             old,
@@ -55,25 +55,23 @@
 
                     let difference = diffImage(old, new)
 
-                    // Note: XCTest may still produce "opaque image with AlphaLast" warnings
-                    // when saving attachments to xcresult. This is internal XCTest behavior
-                    // and cannot be suppressed. The warning is informational only.
-                    let oldAttachment = XCTAttachment(image: old)
-                    oldAttachment.name = "reference"
-                    oldAttachment.lifetime = .keepAlways
-
                     let isEmptyImage = new.size == .zero
-                    let newAttachment = XCTAttachment(image: isEmptyImage ? emptyImage() : new)
-                    newAttachment.name = "failure"
-                    newAttachment.lifetime = .keepAlways
-
-                    let differenceAttachment = XCTAttachment(image: difference)
-                    differenceAttachment.name = "difference"
-                    differenceAttachment.lifetime = .keepAlways
+                    let referenceAttachment = DiffAttachment.data(
+                        toData(old),
+                        name: "reference.heic"
+                    )
+                    let failureAttachment = DiffAttachment.data(
+                        toData(isEmptyImage ? emptyImage() : new),
+                        name: "failure.heic"
+                    )
+                    let differenceAttachment = DiffAttachment.data(
+                        toData(difference),
+                        name: "difference.heic"
+                    )
 
                     return (
                         message,
-                        [oldAttachment, newAttachment, differenceAttachment]
+                        [referenceAttachment, failureAttachment, differenceAttachment]
                     )
                 }
             )

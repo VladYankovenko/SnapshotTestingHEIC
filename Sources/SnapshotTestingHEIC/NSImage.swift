@@ -1,6 +1,5 @@
 #if os(macOS)
     import Cocoa
-    import XCTest
     @testable import SnapshotTesting
 
     public extension Diffing where Value == NSImage {
@@ -19,44 +18,38 @@
             opaqueMode: OpaqueMode = .auto
         ) -> Diffing {
             let emptyHeicData = emptyImage().heicData(compressionQuality: .lossless, opaqueMode: opaqueMode) ?? Data()
-            return .init(
-                toData: {
-                    $0.heicData(compressionQuality: compressionQuality, opaqueMode: opaqueMode) ?? emptyHeicData
-                },
-                fromData: { NSImage(data: $0) ?? emptyImage() }
-            ) { old, new in
-                guard
-                    let message = compare(
-                        old,
-                        new,
-                        precision: precision,
-                        compressionQuality: compressionQuality,
-                        opaqueMode: opaqueMode
-                    )
-                else { return nil }
-                let difference = diffNSImage(old, new)
-
-                // Note: XCTest may still produce "opaque image with AlphaLast" warnings
-                // when saving attachments to xcresult. This is internal XCTest behavior
-                // and cannot be suppressed. The warning is informational only.
-                let oldAttachment = XCTAttachment(image: old)
-                oldAttachment.name = "reference"
-                oldAttachment.lifetime = .keepAlways
-
-                let isEmptyImage = new.size == .zero
-                let newAttachment = XCTAttachment(image: isEmptyImage ? emptyImage() : new)
-                newAttachment.name = "failure"
-                newAttachment.lifetime = .keepAlways
-
-                let differenceAttachment = XCTAttachment(image: difference)
-                differenceAttachment.name = "difference"
-                differenceAttachment.lifetime = .keepAlways
-
-                return (
-                    message,
-                    [oldAttachment, newAttachment, differenceAttachment]
-                )
+            let toData: (NSImage) -> Data = {
+                $0.heicData(compressionQuality: compressionQuality, opaqueMode: opaqueMode) ?? emptyHeicData
             }
+            return .diff(
+                toData: toData,
+                fromData: { NSImage(data: $0) ?? emptyImage() },
+                diffV2: { old, new in
+                    guard
+                        let message = compare(
+                            old,
+                            new,
+                            precision: precision,
+                            compressionQuality: compressionQuality,
+                            opaqueMode: opaqueMode
+                        )
+                    else { return nil }
+                    let difference = diffNSImage(old, new)
+
+                    let isEmptyImage = new.size == .zero
+                    let oldAttachment = DiffAttachment.data(toData(old), name: "reference.heic")
+                    let newAttachment = DiffAttachment.data(
+                        toData(isEmptyImage ? emptyImage() : new),
+                        name: "failure.heic"
+                    )
+                    let differenceAttachment = DiffAttachment.data(toData(difference), name: "difference.heic")
+
+                    return (
+                        message,
+                        [oldAttachment, newAttachment, differenceAttachment]
+                    )
+                }
+            )
         }
 
         /// Used when the image size has no width or no height to generated the default empty image
